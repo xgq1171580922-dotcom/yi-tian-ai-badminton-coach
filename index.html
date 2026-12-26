@@ -61,7 +61,7 @@ async function togglePose(){
   const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
   const fileset=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
   poseLandmarker=await vision.PoseLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},runningMode:'VIDEO',numPoses:4});
-  poseOn=true;poseSmooth=null;poseLastVideoTime=-1;poseCanvas.hidden=false;syncPoseCanvas();poseLoop();btn.textContent='关闭骨骼识别';document.getElementById('status').textContent='人体姿态模型已加载。当前优先显示画面中最清晰、面积较大的球员，并进行关键点平滑；远距离和遮挡仍可能影响精度。';
+  poseOn=true;poseSmooth=null;poseLastVideoTime=-1;poseCanvas.hidden=false;syncPoseCanvas();runPoseFrame();poseLoop();btn.textContent='关闭骨骼识别';document.getElementById('status').textContent='人体姿态模型已加载。当前优先显示画面中最清晰、面积较大的球员，并进行关键点平滑；远距离和遮挡仍可能影响精度。';
  }catch(err){document.getElementById('status').textContent='模型加载失败：'+(err?.message||err)+'。请检查网络后重试。';btn.textContent='重试人体骨骼识别';}
  btn.disabled=false;
 }

@@ -42,26 +42,26 @@ button,select,input{font:inherit}button{border:1px solid var(--line);background:
 </main>
 <nav class="mobile-nav"><button class="active" onclick="mobileTab(this,'work')">▣<br>分析工作台</button><button onclick="mobileTab(this,'training')">◎<br>训练</button><button onclick="mobileTab(this,'records')">▤<br>档案</button><button onclick="mobileTab(this,'profile')">♙<br>我的</button></nav>
 <script>
-const player=document.getElementById('player'),file=document.getElementById('videoFile'),seek=document.getElementById('seek'),poseCanvas=document.getElementById('poseCanvas'),poseCtx=poseCanvas.getContext('2d');let objectUrl=null,poseLandmarker=null,poseOn=false,poseBusy=false,poseLastTime=-1;
+const player=document.getElementById('player'),file=document.getElementById('videoFile'),seek=document.getElementById('seek'),poseCanvas=document.getElementById('poseCanvas'),poseCtx=poseCanvas.getContext('2d');let objectUrl=null,poseLandmarker=null,poseOn=false,poseBusy=false,poseLastTime=-1,poseRaf=0,poseLastVideoTime=-1,poseSmooth=null;
 const POSE_CONNECTIONS=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[27,29],[29,31],[24,26],[26,28],[28,30],[30,32]];
 function openVideoPicker(){file.click();document.getElementById('status').textContent='请选择视频文件；支持 MP4、MOV、WebM 等常见格式。';}
 file.addEventListener('change',e=>{const selected=e.target.files&&e.target.files[0];if(!selected)return;if(!selected.type.startsWith('video/')){document.getElementById('status').textContent='文件格式似乎不是视频，请选择 MP4、MOV 或 WebM。';return;}try{if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(selected);player.src=objectUrl;player.hidden=false;document.getElementById('emptyState').hidden=true;document.getElementById('videoState').textContent='本地视频已载入';document.getElementById('status').textContent='已载入 '+selected.name+'。正在读取视频信息…';player.load();player.onloadedmetadata=()=>{document.getElementById('status').textContent='视频已成功导入，时长 '+player.duration.toFixed(1)+' 秒。';};player.onerror=()=>{document.getElementById('status').textContent='文件已选择，但浏览器无法解码此视频。建议转为 MP4（H.264）。';};}catch(err){document.getElementById('status').textContent='导入失败：'+err.message;}});
 function stepFrame(dir){if(!player.src)return;player.pause();const rate=player.playbackRate||1;player.currentTime=Math.max(0,Math.min(player.duration||0,player.currentTime+dir*(1/30)));document.getElementById('playBtn').textContent='播放';}
 function playPause(){if(!player.src)return;if(player.paused){player.play();document.getElementById('playBtn').textContent='暂停';}else{player.pause();document.getElementById('playBtn').textContent='播放';}}
 player.addEventListener('loadedmetadata',()=>{if(poseOn)syncPoseCanvas();});
-player.addEventListener('seeked',()=>{if(poseOn&&poseLandmarker)runPoseFrame();});
-player.addEventListener('timeupdate',()=>{if(poseOn&&poseLandmarker&&!player.paused)runPoseFrame();if(player.duration){seek.value=player.currentTime/player.duration*1000;document.getElementById('timecode').textContent=new Date(player.currentTime*1000).toISOString().slice(14,23);}});
+player.addEventListener('seeked',()=>{if(poseOn&&poseLandmarker){poseLastVideoTime=-1;runPoseFrame();}});
+player.addEventListener('timeupdate',()=>{if(player.duration){seek.value=player.currentTime/player.duration*1000;document.getElementById('timecode').textContent=new Date(player.currentTime*1000).toISOString().slice(14,23);}});
 seek.addEventListener('input',()=>{if(player.duration)player.currentTime=seek.value/1000*player.duration;});
 async function togglePose(){
  const btn=document.getElementById('poseBtn');
- if(poseOn){poseOn=false;poseCanvas.hidden=true;poseCtx.clearRect(0,0,poseCanvas.width,poseCanvas.height);btn.textContent='启动人体骨骼识别';document.getElementById('status').textContent='人体骨骼叠加已关闭。';return;}
+ if(poseOn){poseOn=false;cancelAnimationFrame(poseRaf);poseCanvas.hidden=true;poseCtx.clearRect(0,0,poseCanvas.width,poseCanvas.height);poseSmooth=null;btn.textContent='启动人体骨骼识别';document.getElementById('status').textContent='人体骨骼叠加已关闭。';return;}
  if(!player.src){document.getElementById('status').textContent='请先导入视频，再启动人体骨骼识别。';return;}
  btn.disabled=true;btn.textContent='模型加载中…';document.getElementById('status').textContent='正在从网络加载 MediaPipe 人体姿态模型，首次加载需要等待。';
  try{
   const vision=await import('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm');
   const fileset=await vision.FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
-  poseLandmarker=await vision.PoseLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},runningMode:'VIDEO',numPoses:2});
-  poseOn=true;poseCanvas.hidden=false;syncPoseCanvas();runPoseFrame();btn.textContent='关闭骨骼识别';document.getElementById('status').textContent='人体姿态模型已加载。骨架仅在模型检测到人体时显示；当前是浏览器端推理。';
+  poseLandmarker=await vision.PoseLandmarker.createFromOptions(fileset,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},runningMode:'VIDEO',numPoses:4});
+  poseOn=true;poseSmooth=null;poseLastVideoTime=-1;poseCanvas.hidden=false;syncPoseCanvas();poseLoop();btn.textContent='关闭骨骼识别';document.getElementById('status').textContent='人体姿态模型已加载。当前优先显示画面中最清晰、面积较大的球员，并进行关键点平滑；远距离和遮挡仍可能影响精度。';
  }catch(err){document.getElementById('status').textContent='模型加载失败：'+(err?.message||err)+'。请检查网络后重试。';btn.textContent='重试人体骨骼识别';}
  btn.disabled=false;
 }
@@ -71,23 +71,40 @@ function syncPoseCanvas(){
  poseCanvas.width=Math.max(1,Math.round(vr.width*devicePixelRatio));poseCanvas.height=Math.max(1,Math.round(vr.height*devicePixelRatio));
  poseCtx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
 }
+function poseLoop(){
+ if(!poseOn)return;
+ if(!player.paused&&player.currentTime!==poseLastVideoTime&&performance.now()-poseLastTime>55)runPoseFrame();
+ poseRaf=requestAnimationFrame(poseLoop);
+}
 function runPoseFrame(){
  if(!poseOn||!poseLandmarker||!player.videoWidth||poseBusy)return;
- const now=performance.now();if(!player.paused&&now-poseLastTime<80)return;poseLastTime=now;poseBusy=true;
+ const now=performance.now();poseBusy=true;poseLastTime=now;poseLastVideoTime=player.currentTime;
  try{
-  syncPoseCanvas();const result=poseLandmarker.detectForVideo(player,now);poseCtx.clearRect(0,0,poseCanvas.width/devicePixelRatio,poseCanvas.height/devicePixelRatio);
+  syncPoseCanvas();const result=poseLandmarker.detectForVideo(player,now);
   const w=poseCanvas.clientWidth,h=poseCanvas.clientHeight;
-  for(const lm of (result.landmarks||[])){
-   poseCtx.lineWidth=3;poseCtx.strokeStyle='#72f2d0';poseCtx.fillStyle='#d8ff78';
-   for(const [a,b] of POSE_CONNECTIONS){if(lm[a]&&lm[b]&&lm[a].visibility>.35&&lm[b].visibility>.35){poseCtx.beginPath();poseCtx.moveTo(lm[a].x*w,lm[a].y*h);poseCtx.lineTo(lm[b].x*w,lm[b].y*h);poseCtx.stroke();}}
-   lm.forEach(p=>{if(p.visibility>.4){poseCtx.beginPath();poseCtx.arc(p.x*w,p.y*h,3.2,0,Math.PI*2);poseCtx.fill();}});
-  }
-  if(!(result.landmarks||[]).length)document.getElementById('videoState').textContent='模型运行中：未检测到人体';
-  else document.getElementById('videoState').textContent='人体姿态已识别：'+result.landmarks.length+'人';
+  poseCtx.clearRect(0,0,w,h);
+  const people=(result.landmarks||[]).map(lm=>{
+   const visible=lm.filter(p=>(p.visibility??0)>.55);
+   if(visible.length<8)return null;
+   const xs=visible.map(p=>p.x),ys=visible.map(p=>p.y);
+   return {lm,area:(Math.max(...xs)-Math.min(...xs))*(Math.max(...ys)-Math.min(...ys)),cx:(Math.min(...xs)+Math.max(...xs))/2,cy:(Math.min(...ys)+Math.max(...ys))/2};
+  }).filter(Boolean);
+  if(!people.length){poseCtx.clearRect(0,0,w,h);poseSmooth=null;document.getElementById('videoState').textContent='模型运行中：未检测到足够清晰的人体';return;}
+  // Reduce clutter: focus on the largest clearly visible player in the frame.
+  let target=people.sort((a,b)=>b.area-a.area)[0];
+  const lm=target.lm;
+  const key=[0,11,12,13,14,15,16,23,24,25,26,27,28];
+  const links=[[11,12],[11,13],[13,15],[12,14],[14,16],[11,23],[12,24],[23,24],[23,25],[25,27],[24,26],[26,28]];
+  if(!poseSmooth)poseSmooth=lm.map(p=>({x:p.x,y:p.y,v:p.visibility??0}));
+  else lm.forEach((p,i)=>{const q=poseSmooth[i];if((p.visibility??0)>.55){q.x=q.x*.62+p.x*.38;q.y=q.y*.62+p.y*.38;q.v=p.visibility??0;}else{q.v=0;}});
+  poseCtx.lineWidth=2.5;poseCtx.strokeStyle='#72f2d0';poseCtx.fillStyle='#d8ff78';poseCtx.lineCap='round';
+  for(const [a,b] of links){const p=poseSmooth[a],q=poseSmooth[b];if(p.v>.55&&q.v>.55){poseCtx.beginPath();poseCtx.moveTo(p.x*w,p.y*h);poseCtx.lineTo(q.x*w,q.y*h);poseCtx.stroke();}}
+  key.forEach(i=>{const p=poseSmooth[i];if(p&&p.v>.6){poseCtx.beginPath();poseCtx.arc(p.x*w,p.y*h,i===11||i===12||i===23||i===24?3.2:2.5,0,Math.PI*2);poseCtx.fill();}});
+  document.getElementById('videoState').textContent='主要球员姿态识别中';
  }catch(e){document.getElementById('status').textContent='姿态识别过程中出现错误：'+e.message;}
- poseBusy=false;
+ finally{poseBusy=false;}
 }
-function resetVideo(){poseOn=false;poseLandmarker?.close();poseLandmarker=null;poseCanvas.hidden=true;document.getElementById('poseBtn').textContent='启动人体骨骼识别';player.pause();player.removeAttribute('src');player.load();player.hidden=true;document.getElementById('emptyState').hidden=false;document.getElementById('videoState').textContent='未载入视频';document.getElementById('status').textContent='已重置。当前版本尚未连接真实AI分析引擎。';seek.value=0;document.getElementById('timecode').textContent='00:00.000';}
+function resetVideo(){poseOn=false;cancelAnimationFrame(poseRaf);poseSmooth=null;poseLastVideoTime=-1;poseLandmarker?.close();poseLandmarker=null;poseCanvas.hidden=true;document.getElementById('poseBtn').textContent='启动人体骨骼识别';player.pause();player.removeAttribute('src');player.load();player.hidden=true;document.getElementById('emptyState').hidden=false;document.getElementById('videoState').textContent='未载入视频';document.getElementById('status').textContent='已重置。当前版本尚未连接真实AI分析引擎。';seek.value=0;document.getElementById('timecode').textContent='00:00.000';}
 function toggleFullscreen(){const el=document.querySelector('.center');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();}
 window.addEventListener('resize',()=>{if(poseOn)syncPoseCanvas();});
 function mobileTab(btn,tab){document.querySelectorAll('.mobile-nav button').forEach(b=>b.classList.remove('active'));btn.classList.add('active');if(tab==='work')window.scrollTo({top:0,behavior:'smooth'});else alert('此模块将在后续版本接入。');}

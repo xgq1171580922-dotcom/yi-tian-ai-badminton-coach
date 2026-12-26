@@ -88,6 +88,7 @@ function runPoseFrame(){
 }
 function resetVideo(){poseOn=false;poseLandmarker?.close();poseLandmarker=null;poseCanvas.hidden=true;document.getElementById('poseBtn').textContent='启动人体骨骼识别';player.pause();player.removeAttribute('src');player.load();player.hidden=true;document.getElementById('emptyState').hidden=false;document.getElementById('videoState').textContent='未载入视频';document.getElementById('status').textContent='已重置。当前版本尚未连接真实AI分析引擎。';seek.value=0;document.getElementById('timecode').textContent='00:00.000';}
 function toggleFullscreen(){const el=document.querySelector('.center');if(!document.fullscreenElement)el.requestFullscreen?.();else document.exitFullscreen?.();}
-window.addEventListener('resize',()=>{if(poseOn)syncPoseCanvas();});\nfunction mobileTab(btn,tab){document.querySelectorAll('.mobile-nav button').forEach(b=>b.classList.remove('active'));btn.classList.add('active');if(tab==='work')window.scrollTo({top:0,behavior:'smooth'});else alert('此模块将在后续版本接入。');}
+window.addEventListener('resize',()=>{if(poseOn)syncPoseCanvas();});
+function mobileTab(btn,tab){document.querySelectorAll('.mobile-nav button').forEach(b=>b.classList.remove('active'));btn.classList.add('active');if(tab==='work')window.scrollTo({top:0,behavior:'smooth'});else alert('此模块将在后续版本接入。');}
 if('serviceWorker'in navigator&&location.protocol.startsWith('http'))addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 </script></body></html>
